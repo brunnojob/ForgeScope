@@ -91,6 +91,21 @@ public static class Program
                 if (githubTransport is not null) o.Backchannel = new HttpClient(githubTransport, disposeHandler: false);
                 o.Events = new OAuthEvents
                 {
+                    OnRedirectToAuthorizationEndpoint = ctx =>
+                    {
+                        if (ctx.Properties.Items.ContainsKey("notifications"))
+                        {
+                            string scope = config["FORGESCOPE_PRIVATE_REPOS"] == "true" ? "read:user repo notifications" : "read:user notifications";
+                            var redirect = Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(ctx.RedirectUri, "scope", scope);
+                            // Replace the original scope rather than sending duplicate scope parameters.
+                            var uri = new Uri(ctx.RedirectUri); var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(uri.Query);
+                            query["scope"] = scope;
+                            redirect = Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(uri.GetLeftPart(UriPartial.Path), query.SelectMany(x => x.Value.Select(v => new KeyValuePair<string,string?>(x.Key,v))));
+                            ctx.Response.Redirect(redirect);
+                        }
+                        else ctx.Response.Redirect(ctx.RedirectUri);
+                        return Task.CompletedTask;
+                    },
                     OnCreatingTicket = async ctx =>
                     {
                         var services = ctx.HttpContext.RequestServices;
@@ -109,9 +124,19 @@ public static class Program
                 };
             });
         builder.Services.AddAuthorization();
+        builder.Services.AddSingleton<NotificationSync>();
+        builder.Services.AddHostedService<NotificationPoller>();
         builder.Services.AddRateLimiter(o =>
         {
             o.RejectionStatusCode = 429;
+            o.OnRejected = async (context, ct) =>
+            {
+                context.HttpContext.Response.StatusCode = 429;
+                var retry = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var wait) ? Math.Max(1, (int)Math.Ceiling(wait.TotalSeconds)) : 60;
+                context.HttpContext.Response.Headers.RetryAfter = retry.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                context.HttpContext.Response.ContentType = "text/html; charset=utf-8";
+                await context.HttpContext.Response.WriteAsync(Views.ErrorPage(context.HttpContext, 429), ct);
+            };
             o.AddPolicy("scan", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "anonymous",
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(5), QueueLimit = 0 }));
             o.AddPolicy("login", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
@@ -123,19 +148,21 @@ public static class Program
             // A configured canonical origin prevents Host/forwarded-header spoofing in OAuth redirects.
             if (!string.Equals(ctx.Request.Host.Host, origin.Host, StringComparison.OrdinalIgnoreCase)) { ctx.Response.StatusCode = 400; return; }
             ctx.Request.Scheme = origin.Scheme; ctx.Request.Host = new HostString(origin.Authority);
-            ctx.Response.Headers.ContentSecurityPolicy = "default-src 'none'; img-src 'self'; style-src 'self' 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+            ctx.Response.Headers.ContentSecurityPolicy = "default-src 'none'; img-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
             ctx.Response.Headers.XContentTypeOptions = "nosniff"; ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
             ctx.Response.Headers.CacheControl = "no-store";
             try { await next(); }
-            catch (AntiforgeryValidationException) { ctx.Response.StatusCode = 403; await ctx.Response.WriteAsync("Invalid form token"); }
-            catch (KeyNotFoundException) { ctx.Response.StatusCode = 404; }
-            catch (Exception ex) when (ex is JsonException or FormatException or BadHttpRequestException)
-            { ctx.Response.StatusCode = 400; await ctx.Response.WriteAsync("Invalid request input"); }
-            catch (InvalidOperationException ex) { ctx.Response.StatusCode = 409; await ctx.Response.WriteAsync(ex.Message); }
+            catch (AntiforgeryValidationException) { ctx.Response.StatusCode = 403; await WriteError(ctx, 403, "Invalid form token"); }
+            catch (KeyNotFoundException) { await WriteError(ctx, 404, "Not found"); }
+            catch (Exception ex) when (ex is JsonException or FormatException or BadHttpRequestException or InvalidDataException or DecoderFallbackException)
+            { ctx.Response.StatusCode = 400; await WriteError(ctx, 400, "Invalid request input"); }
+            catch (InvalidOperationException ex) { ctx.Response.StatusCode = 409; await WriteError(ctx, 409, ex.Message); }
             catch (Exception ex) when (ex is NpgsqlException or HttpRequestException or TaskCanceledException)
-            { ctx.Response.StatusCode = 503; await ctx.Response.WriteAsync("Service unavailable; retry later"); }
+            { ctx.Response.StatusCode = 503; await WriteError(ctx, 503, "Service unavailable; retry later"); }
         });
         app.UseAuthentication(); app.UseRateLimiter(); app.UseAuthorization();
+        app.MapNotifications();
+        app.MapGet("/assets/hub.js", () => Results.Text(HubInteraction.Script, "text/javascript; charset=utf-8"));
         app.MapGet("/health", () => Results.Json(new { status = "ok", service = "forgescope-hub" }));
         app.MapGet("/favicon.ico", () => ForgeScope.Workbench.BrandAssets.Get("favicon.ico"));
         app.MapGet("/assets/branding/{name}", (string name) => ForgeScope.Workbench.BrandAssets.Get(name));
@@ -143,9 +170,15 @@ public static class Program
         app.MapGet("/auth/github", async ctx =>
         {
             if (string.IsNullOrWhiteSpace(config["GITHUB_CLIENT_ID"]) || string.IsNullOrWhiteSpace(config["GITHUB_CLIENT_SECRET"]))
-            { ctx.Response.StatusCode = 503; await ctx.Response.WriteAsync("Configure the GitHub OAuth application before signing in"); return; }
+            { ctx.Response.StatusCode = 503; await WriteError(ctx, 503, "Configure the GitHub OAuth application before signing in"); return; }
             string lang = Views.Language(ctx); await ctx.ChallengeAsync("github", new AuthenticationProperties { RedirectUri = AuthNavigation.ReturnTo(ctx.Request.Query["returnTo"].FirstOrDefault(), lang) });
         }).RequireRateLimiting("login");
+        app.MapGet("/auth/github/notifications", async ctx =>
+        {
+            var properties = new AuthenticationProperties { RedirectUri = "/notifications?lang=" + Views.Language(ctx) };
+            properties.Items["notifications"] = "true";
+            await ctx.ChallengeAsync("github", properties);
+        }).RequireAuthorization().RequireRateLimiting("login");
         app.MapGet("/", async (HttpContext ctx, Store store, IAntiforgery csrf) =>
         {
             var rows = ctx.User.Identity?.IsAuthenticated == true ? await store.List(UserId(ctx)) : [];
@@ -153,7 +186,7 @@ public static class Program
         });
         app.MapPost("/logout", async (HttpContext ctx, Store store, IAntiforgery csrf) =>
         { await csrf.ValidateRequestAsync(ctx); await store.Logout(ctx.User.FindFirstValue("session_id")!); await ctx.SignOutAsync("session"); return Results.Redirect("/"); }).RequireAuthorization();
-        app.MapGet("/catalog", (HttpContext ctx, IAntiforgery csrf) => Html(Views.Catalog(ctx, csrf.GetAndStoreTokens(ctx).RequestToken!))).RequireAuthorization();
+        app.MapGet("/catalog", async (HttpContext ctx, Store store, IAntiforgery csrf) => Html(Views.Catalog(ctx, csrf.GetAndStoreTokens(ctx).RequestToken!, ctx.User.Identity?.IsAuthenticated == true ? await store.List(UserId(ctx)) : [])));
         app.MapGet("/repositories", async (HttpContext ctx, Store store, GitHub github, IDataProtectionProvider protection, IAntiforgery csrf) =>
         {
             int page = int.TryParse(ctx.Request.Query["page"], out var p) ? Math.Clamp(p, 1, 1000) : 1;
@@ -169,6 +202,13 @@ public static class Program
             string log = form["log"].ToString(); if (Encoding.UTF8.GetByteCount(log) > 2_000_000) return Results.BadRequest();
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted); deadline.CancelAfter(TimeSpan.FromMinutes(5));
             var value = await github.Analyze(UserId(ctx), await Token(ctx, store, protection), repo, pr, log, analyzer, deadline.Token, run);
+            await store.Create(value); return Results.Redirect(Url(value.Id, form["lang"]));
+        }).RequireAuthorization().RequireRateLimiting("scan");
+        app.MapPost("/source", async (HttpContext ctx, Store store, Analyzer analyzer, IAntiforgery csrf) =>
+        {
+            await csrf.ValidateRequestAsync(ctx); var form = await ctx.Request.ReadFormAsync();
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted); deadline.CancelAfter(TimeSpan.FromMinutes(3));
+            var value = await SourceImport.Analyze(UserId(ctx), form, analyzer, deadline.Token);
             await store.Create(value); return Results.Redirect(Url(value.Id, form["lang"]));
         }).RequireAuthorization().RequireRateLimiting("scan");
         app.MapPost("/import", async (HttpContext ctx, Store store, GitHub github, IDataProtectionProvider protection, IAntiforgery csrf) =>
@@ -191,7 +231,13 @@ public static class Program
         }).RequireAuthorization();
         app.MapGet("/investigations/{id:guid}/export", async (Guid id, HttpContext ctx, Store store) =>
         {
-            var value = await store.Get(UserId(ctx), id); return value is null ? Results.NotFound() : Results.File(JsonSerializer.SerializeToUtf8Bytes(value), "application/json", "forgescope-investigation.json");
+            var value = await store.Get(UserId(ctx), id); if (value is null) return Results.NotFound();
+            return ctx.Request.Query["format"].ToString() switch
+            {
+                "markdown" => Results.File(Encoding.UTF8.GetBytes(HubExports.Markdown(value)), "text/markdown; charset=utf-8", "forgescope-investigation.md"),
+                "sarif" => Results.File(HubExports.Sarif(value), "application/sarif+json", "forgescope-investigation.sarif"),
+                _ => Results.File(JsonSerializer.SerializeToUtf8Bytes(value), "application/json", "forgescope-investigation.json")
+            };
         }).RequireAuthorization();
         app.MapPost("/investigations/{id:guid}/{action}", async (Guid id, string action, HttpContext ctx, Store store, IAntiforgery csrf) =>
         {
@@ -237,6 +283,16 @@ public static class Program
     static async Task<(string Owner, Guid Investigation)?> RunnerIdentity(HttpContext ctx, Store store)
     {
         var auth = ctx.Request.Headers.Authorization.ToString(); return auth.StartsWith("Bearer ", StringComparison.Ordinal) ? await store.Runner(auth[7..]) : null;
+    }
+    static Task WriteError(HttpContext ctx, int status, string machineMessage)
+    {
+        ctx.Response.StatusCode = status;
+        if (!ctx.Request.Path.StartsWithSegments("/api") && ctx.Request.Headers.Accept.Any(v => v?.Contains("text/html", StringComparison.OrdinalIgnoreCase) == true))
+        {
+            ctx.Response.ContentType = "text/html; charset=utf-8";
+            return ctx.Response.WriteAsync(Views.ErrorPage(ctx, status));
+        }
+        return ctx.Response.WriteAsync(machineMessage);
     }
     static async Task<string> Token(HttpContext ctx, Store store, IDataProtectionProvider protection)
     {

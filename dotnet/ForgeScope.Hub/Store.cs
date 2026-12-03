@@ -5,13 +5,17 @@ using System.Text.Json;
 namespace ForgeScope.Hub;
 
 public sealed record HubSession(string Id, string UserId, string Login, string ProtectedToken, DateTimeOffset ExpiresAt);
-public sealed class Store(NpgsqlDataSource database)
+public sealed partial class Store(NpgsqlDataSource database)
 {
     public async Task Migrate()
     {
         using var stream = typeof(Store).Assembly.GetManifestResourceStream("ForgeScope.Hub.schema.sql")!;
         using var reader = new StreamReader(stream);
-        await using var command = database.CreateCommand(await reader.ReadToEndAsync()); await command.ExecuteNonQueryAsync();
+        string sql = await reader.ReadToEndAsync();
+        // Existing-schema migrations need schema CREATE, not database-wide CREATE.
+        await using (var exists = database.CreateCommand("SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname='forgescope')"))
+            if ((bool)(await exists.ExecuteScalarAsync())!) sql = sql.Replace("CREATE SCHEMA IF NOT EXISTS forgescope;", "", StringComparison.Ordinal);
+        await using var command = database.CreateCommand(sql); await command.ExecuteNonQueryAsync();
     }
     public async Task SaveSession(HubSession session)
     {
