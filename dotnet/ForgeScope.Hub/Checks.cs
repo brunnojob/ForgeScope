@@ -48,6 +48,9 @@ public static class Checks
             Check(Views.ErrorPage(ctx, 503).Contains($"body class=\"{theme}\"", StringComparison.Ordinal));
             Check(Views.Theme(ctx) == theme && Views.SettingsUrl(ctx, language == "en" ? "pt-BR" : "en", theme).Contains("q=error&filter=unread", StringComparison.Ordinal));
         }
+        Check(AuthNavigation.ReturnTo("/repositories?lang=es&page=2", "en") == "/repositories?lang=es&page=2");
+        foreach (string target in new[] { "https://evil.invalid/", "//evil.invalid/", "/auth/github", "/api/runner/claim", "/repositories\\evil", "/repositories#external", "/%2f%2fevil.invalid" })
+            Check(AuthNavigation.ReturnTo(target, "pt-BR") == "/?lang=pt-BR");
         Console.WriteLine($"Hub: {checks} revision, blockers, runner binding, replay, stale results, path and locale checks passed"); return 0;
     }
 }
