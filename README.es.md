@@ -22,7 +22,11 @@ Pages utiliza datos de ejemplo, incluido un encabezado PCAP vacío. Las reglas i
 
 Abre la demostración y pulsa **Iniciar demostración**. El recorrido de seis pasos presenta el resumen, las dependencias, las pruebas sugeridas, los analizadores, las referencias y las evidencias. Puedes avanzar, retroceder, cerrar o finalizar. Los enlaces de idioma conservan el paso actual.
 
-La interfaz completa está disponible en español, inglés y portugués de Brasil, incluidos los títulos de hallazgos, las acciones sugeridas, los estados y las limitaciones. Las rutas, los nombres de métodos y las evidencias originales de registros y compiladores se conservan para no alterar su significado. La URL identifica el idioma; también funciona sin conexión.
+La interfaz completa está disponible en español, inglés y portugués de Brasil, incluidos los títulos de hallazgos, las acciones sugeridas, los estados y las limitaciones. Las rutas y los nombres de métodos conservan su escritura original. Los informes generados omiten las líneas del registro y su contexto. La URL identifica el idioma y funciona sin conexión.
+
+Si no se identifica un archivo de código, el HTML, el Workbench, el Hub y Markdown muestran el nombre del registro, la primera línea y el total del grupo. En `Log build.log:7 (x2)`, la primera de dos apariciones está en la línea 7. El Hub utiliza el registro combinado del análisis. Use nombres de archivo distintos para los registros locales. JSON v1 incluye `log`, `log_line` y `count`. El campo `evidence` contiene el título de la regla y `locations[].context` queda vacío. Consulte el registro original para investigar.
+
+SARIF incluye esta referencia en el mensaje y en `properties.logName`, `properties.logLine` y `properties.occurrenceCount`. La ubicación física se reserva para archivos de código identificados. Los detalles de las advertencias del compilador Java contienen el código de diagnóstico. Las excepciones del proceso de C# solo exponen la clase de la excepción.
 
 ## Inicio rápido
 

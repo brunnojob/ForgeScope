@@ -113,8 +113,12 @@ public static partial class Views
             string path = Text(finding, "path"), line = Text(finding, "line");
             string sourceCommit = Text(finding, "engine") is "cifuse" or "devrescue" && value.Ci is { } run ? run.Commit : value.Commit;
             string? source = value.Origin == "github" && GitHub.SafePath(path) && System.Text.RegularExpressions.Regex.IsMatch(sourceCommit, "^[a-f0-9]{40}$") ? $"https://github.com/{value.Repository}/blob/{sourceCommit}/{string.Join('/', path.Split('/').Select(Uri.EscapeDataString))}" + (int.TryParse(line, out int n) && n > 0 ? "#L" + n : "") : null;
-            b.Append($"<details class=\"finding\"><summary><span class=\"badge\">{H(Text(finding, "engine"))} · {p.L(Text(finding, "priority"))}</span> {p.L(Text(finding, "title"))}</summary>");
-            b.Append(ErrorPanel(p, Localization.Get(Text(finding, "title"), p.Lang), Localization.Get(Text(finding, "evidence"), p.Lang), path, line, Text(finding, "engine"), source));
+            var log = LogReference.From(finding);
+            b.Append($"<details class=\"finding\"><summary><span class=\"badge\">{H(Text(finding, "engine"))} · {p.L(Text(finding, "priority"))}</span> {p.L(Text(finding, "title"))}");
+            if (log != null) b.Append($" <code>{H(log.Label)}</code>");
+            b.Append("</summary>");
+            if (log == null)
+                b.Append(ErrorPanel(p, Localization.Get(Text(finding, "title"), p.Lang), Localization.Get(Text(finding, "evidence"), p.Lang), path, line, Text(finding, "engine"), source));
             b.Append($"<p><strong>{p.T("Suggested next check", "Próxima verificação sugerida", "Siguiente comprobación sugerida")}</strong></p><p>{p.L(Text(finding, "action"))}</p></details>");
         }
         b.Append($"<details><summary>RevScope · {p.T("Artifacts and tools", "Artefatos e ferramentas", "Artefactos y herramientas")}</summary>");

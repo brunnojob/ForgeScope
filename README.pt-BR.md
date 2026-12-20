@@ -73,7 +73,11 @@ Código MIT, com créditos e licenças originais preservados.
 
 ## Idiomas e demonstração guiada
 
-O relatório no [Pages](https://brunnojob.github.io/forgescope/pt-br.html) está disponível integralmente em **PT-BR, inglês e espanhol**. Os links de idioma trocam títulos, resultados gerados, ações, estados, limitações e o tour. Caminhos, nomes de métodos e evidências originais de logs/compiladores são preservados.
+O relatório no [Pages](https://brunnojob.github.io/forgescope/pt-br.html) está disponível integralmente em **PT-BR, inglês e espanhol**. Os links de idioma trocam títulos, resultados gerados, ações, estados, limitações e o tour. Caminhos e nomes de métodos mantêm a grafia original. Os relatórios gerados omitem trechos de logs e linhas vizinhas.
+
+Sem um caminho de código associado, o HTML, o Workbench, o Hub e o Markdown mostram o nome do log, a primeira linha e o total do grupo. Em `Log build.log:7 (x2)`, a primeira de duas ocorrências está na linha 7. O Hub usa o log combinado da análise. Use nomes de arquivo distintos para logs locais. O JSON v1 registra `log`, `log_line` e `count`. O campo `evidence` contém o título da regra e `locations[].context` fica vazio. Consulte os logs originais para investigar.
+
+O SARIF inclui essa referência na mensagem e em `properties.logName`, `properties.logLine` e `properties.occurrenceCount`. A localização física fica reservada para arquivos de código identificados. Os detalhes dos avisos do compilador Java contêm o código do diagnóstico. Falhas por exceção no worker C# exibem apenas a classe da exceção.
 
 Clique em **Iniciar demonstração** para percorrer seis etapas, com próximo, anterior, fechar e concluir. O tour funciona no Pages e nos relatórios offline, sem JavaScript. No painel C#, selecione o idioma e aplique os filtros; novas análises preservam idioma e tema.
 

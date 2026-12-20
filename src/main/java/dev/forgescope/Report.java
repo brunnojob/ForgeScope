@@ -49,15 +49,53 @@ public final class Report {
         var current=new HashSet<String>();for(Object v:arr(report.get("findings"))){var f=obj(v);String id=str(f.get("id"));current.add(id);f.put("status",old.contains(id)?"existing":"new");}
         int same=(int)current.stream().filter(old::contains).count();report.put("comparison",m("new",current.size()-same,"existing",same,"absent",old.size()-same,"note","Absent evidence does not prove a repair. Rule-port wording can change finding identities across 0.2/0.3."));
     }
+    record LogReference(String name, int line, int count) {
+        String label() { return "Log " + name + ":" + line + " (x" + count + ")"; }
+        String markdown() { return "Log " + markdownText(name) + ":" + line + " (x" + count + ")"; }
+    }
+
+    // A log line is a reference into the input, never a location under %SRCROOT%.
+    static LogReference logReference(Map<String,Object> finding) {
+        if (!str(finding.get("path")).isBlank() || !(finding.get("log") instanceof String raw)) return null;
+        int line = num(finding.get("log_line")), count = num(finding.get("count"));
+        String path = raw.replace('\\', '/');
+        String name = path.substring(path.lastIndexOf('/') + 1).replaceAll("[\\p{Cc}\\p{Cf}\\u2028\\u2029]", " ");
+        if (name.isBlank() || name.equals(".") || name.equals("..") || line < 1 || count < 1) return null;
+        return new LogReference(name, line, count);
+    }
+
     public static Map<String,Object> sarif(Map<String,Object> report){
         var rules=new LinkedHashMap<String,Object>();var results=new ArrayList<Object>();
         for(Object value:arr(report.get("findings"))){var f=obj(value);String id=f.get("engine")+"/"+f.get("rule");rules.putIfAbsent(id,m("id",id,"shortDescription",m("text",f.get("title"))));
-            String level=switch(str(f.get("priority"))){case "high","error"->"error";case "medium"->"warning";default->"note";};var r=m("ruleId",id,"level",level,"message",m("text",f.get("title")+"\n"+f.get("evidence")+"\nNext: "+f.get("action")),"partialFingerprints",m("forgescope/v1",f.get("id")),"properties",m("engine",f.get("engine"),"correlation",f.get("correlation")));
+            String level=switch(str(f.get("priority"))){case "high","error"->"error";case "medium"->"warning";default->"note";};
+            var log = logReference(f);
+            var properties = m("engine",f.get("engine"),"correlation",f.get("correlation"));
+            if (log != null) {
+                properties.put("logName", log.name());
+                properties.put("logLine", log.line());
+                properties.put("occurrenceCount", log.count());
+            }
+            String detail = log == null ? str(f.get("evidence")) : log.label();
+            var r=m("ruleId",id,"level",level,"message",m("text",f.get("title")+"\n"+detail+"\nNext: "+f.get("action")),
+                "partialFingerprints",m("forgescope/v1",f.get("id")),"properties",properties);
             String p=str(f.get("path"));if(!p.isBlank()){try{p=relative(p);String uri=Arrays.stream(p.split("/")).map(s->java.net.URLEncoder.encode(s,StandardCharsets.UTF_8).replace("+","%20")).collect(java.util.stream.Collectors.joining("/"));var physical=m("artifactLocation",m("uri",uri,"uriBaseId","%SRCROOT%"));if(num(f.get("line"))>0)physical.put("region",m("startLine",num(f.get("line"))));r.put("locations",List.of(m("physicalLocation",physical)));}catch(IllegalArgumentException ignored){}}
             if(Set.of("new","existing").contains(str(f.get("status"))))r.put("baselineState",str(f.get("status")).equals("new")?"new":"unchanged");results.add(r);
         }return m("$schema","https://json.schemastore.org/sarif-2.1.0.json","version","2.1.0","runs",List.of(m("tool",m("driver",m("name","ForgeScope","version","0.3.0","informationUri","https://github.com/brunnojob/forgescope","rules",new ArrayList<>(rules.values()))),"results",results)));
     }
-    public static String markdown(Map<String,Object> r){var b=new StringBuilder("# ForgeScope investigation\n\nJava 21 + .NET 10 · "+markdownText(r.get("project"))+"\n\n");for(Object v:arr(r.get("findings"))){var f=obj(v);b.append("## ").append(markdownText(f.get("title"))).append("\n\n").append(markdownText(f.get("engine"))).append(" · ").append(markdownText(f.get("path"))).append(":").append(markdownText(f.get("line"))).append("\n\n").append(markdownText(f.get("evidence"))).append("\n\n").append(markdownText(f.get("action"))).append("\n\n");}return b.toString().stripTrailing()+"\n";}
+    public static String markdown(Map<String,Object> r) {
+        var b=new StringBuilder("# ForgeScope investigation\n\nJava 21 + .NET 10 · "+markdownText(r.get("project"))+"\n\n");
+        for (Object v : arr(r.get("findings"))) {
+            var f=obj(v);
+            var log=logReference(f);
+            b.append("## ").append(markdownText(f.get("title"))).append("\n\n").append(markdownText(f.get("engine")));
+            if (log != null) b.append(" · ").append(log.markdown());
+            else if (!str(f.get("path")).isBlank())
+                b.append(" · ").append(markdownText(f.get("path"))).append(":").append(markdownText(f.get("line")));
+            if (log == null) b.append("\n\n").append(markdownText(f.get("evidence")));
+            b.append("\n\n").append(markdownText(f.get("action"))).append("\n\n");
+        }
+        return b.toString().stripTrailing()+"\n";
+    }
     public static void save(Map<String,Object> report,Path out)throws Exception{
         checkPath(out.resolve("assets/branding"));
         for(String file:List.of("report.json","report.sarif","report.md","index.html","pt-br.html","es.html"))checkPath(out.resolve(file));

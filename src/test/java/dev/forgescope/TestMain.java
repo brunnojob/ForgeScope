@@ -64,6 +64,29 @@ public final class TestMain {
             report.put("project","</script><img onerror=alert(1)>");String html=Html.render(report);check(!html.contains("</script><img"),"HTML encoding");check(!html.contains("<script"),"No JavaScript in portable report");
             var privateReport=Report.make(repo,List.of(),null,"",List.of(m("name","a.log","text","Error: private-sentinel\n    at secret.js:3:1\nENOSPC private-sentinel")),null);
             check(!arr(privateReport.get("findings")).isEmpty(),"Report has diagnostics");
+            var logOnly=Report.make(repo,List.of(),null,"",List.of(m("name","service.log","text",
+                "Error: Cannot find module 'moduleAlpha'\nError: Cannot find module 'moduleBeta'\nError: Cannot find module 'moduleAlpha'")),null);
+            var logSarif=Report.sarif(logOnly);
+            for (String output : List.of(Html.render(logOnly), Html.render(logOnly,"pt-BR"), Html.render(logOnly,"es"),
+                    Report.markdown(logOnly), Json.write(logSarif))) {
+                check(output.contains("Log service.log:1 (x2)") && output.contains("Log service.log:2 (x1)"),
+                    "Separate source-less modules by first log line and count");
+                check(!output.contains("moduleAlpha") && !output.contains("moduleBeta"), "Omit raw module names");
+            }
+            var logResults=arr(obj(arr(logSarif.get("runs")).getFirst()).get("results")).stream().map(Data::obj)
+                .filter(v->"cifuse/missing-module".equals(v.get("ruleId"))).toList();
+            check(logResults.size()==2,"Both module groups reach SARIF");
+            for (var result : logResults) {
+                var props=obj(result.get("properties"));
+                int line=num(props.get("logLine"));
+                check("service.log".equals(props.get("logName")) && (line==1 || line==2) &&
+                    num(props.get("occurrenceCount"))==(line==1?2:1) && !result.containsKey("locations"),
+                    "Structured log reference without a synthetic source path");
+            }
+            var named=m("path",null,"log","internal/ci<test>.log","log_line",3,"count",1);
+            check(Report.logReference(named).markdown().equals("Log ci&#60;test&#62;.log:3 (x1)"),"Escape log basename");
+            named.put("path","src/Example.java");
+            check(Report.logReference(named)==null,"Source path takes precedence");
             for(String output:List.of(Json.write(privateReport),Report.markdown(privateReport),Json.write(Report.sarif(privateReport)),Html.render(privateReport)))
                 check(!output.contains("private-sentinel")&&!output.contains("secret.js:3:1"),"No raw logs in reports");
             check(html.contains("Content-Security-Policy")&&!html.contains("localStorage"),"Offline HTML");
