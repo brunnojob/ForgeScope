@@ -18,13 +18,13 @@ public final class Inventory {
             public FileVisitResult visitFile(Path p,BasicFileAttributes a)throws IOException{
                 String rel=relative(p),name=p.getFileName().toString(),reason=null;
                 if(a.isSymbolicLink())reason="symlink";else if(!a.isRegularFile())reason="non-regular";else if(name.equals(".env")||name.startsWith(".env."))reason="secret-name";else if(a.size()>512000)reason="file size limit";
-                if(reason==null){try(var in=Files.newInputStream(p)){byte[] data=in.readNBytes(512001);if(data.length>512000)reason="file size limit";else {for(byte b:data)if(b==0){reason="binary";break;}
+                if(reason==null){try(var in=Files.newInputStream(p,LinkOption.NOFOLLOW_LINKS)){byte[] data=in.readNBytes(512001);if(data.length>512000)reason="file size limit";else {for(byte b:data)if(b==0){reason="binary";break;}
                     if(reason==null){String text=StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).decode(java.nio.ByteBuffer.wrap(data)).toString();total[0]+=data.length;if(total[0]>20000000||files.size()>=10000)throw new LimitException();files.put(rel,text);}}}
                     catch(LimitException e){throw e;}catch(CharacterCodingException e){reason="binary or non-UTF-8";}catch(IOException e){reason="read error";}}
                 if(reason!=null)skipped.add(m("path",rel,"reason",reason));return FileVisitResult.CONTINUE;
             }
             public FileVisitResult visitFileFailed(Path p,IOException e){skipped.add(m("path",relative(p),"reason","read error"));return FileVisitResult.CONTINUE;}
-        });return new Result(files,skipped);
+        });skipped.sort(Comparator.comparing(s->str(obj(s).get("path"))));return new Result(files,skipped);
     }
     static final class LimitException extends IOException {LimitException(){super("Inventory limit exceeded: 20 MB / 10,000 files");}}
 }

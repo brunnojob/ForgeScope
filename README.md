@@ -159,8 +159,12 @@ Success requires failing tests before and passing tests after. The original chec
 - The former Python AST implementation is preserved in Git history. Version 0.3 offers import-only lexical Python compatibility; it does not claim equivalent Python function/scope analysis. See [migration notes](docs/MIGRATION-0.3.md).
 - Ports preserve the investigation workflow, not every upstream implementation detail or byte-identical output. Rule wording and fingerprints can differ across the 0.2/0.3 boundary.
 - SQLite retains the existing `runs` table schema. Existing history is not replaced, migrated or deleted. Old JSON reports remain readable by the local workbench.
-- Inventory skips symlinks, `.env` names, common generated directories, binary/invalid UTF-8 and files over 512 KB; text scans are capped at 10,000 files / 20 MB. Logs: 20 files / 2 MB total. Patches: 2 MB / 500 sections / 60,000 lines.
-- Redaction is pattern based and incomplete. Reports can contain sensitive filenames and evidence snippets. No quality, security or accuracy percentage is invented.
+- Inventory skips symlinks, `.env` names, common generated directories, binary/invalid UTF-8 and files over 512 KB; text scans are capped at 10,000 files / 20 MB. Logs accept 20 files, 2 MB total, 60,000 lines in total and 5,000 groups per engine. Patches accept 2 MB, 500 sections and 60,000 lines. Both require UTF-8 text, with at most 16,384 UTF-16 units per line. The catalog contains 16 CIFuse and 24 DevRescue patterns.
+- Redaction is pattern based and incomplete. Generated reports omit log lines and neighboring text. Names, paths, identifiers, compiler details and imported reports can still be sensitive. No quality, security or accuracy percentage is invented.
+
+## Privacy and trust
+
+Local analysis reads a directory and writes portable files. It uses no remote service. Only enable Git, a trusted worker DLL, SQLite history or patch validation when needed. Use paths without parent components or symlinks. Validation executes your command and can access your machine and network. Use an isolated environment. The GitHub-connected Hub and policy service are separate, networked applications with persistent data. See [security boundaries and permissions](SECURITY.md). These bounded heuristics cannot replace SAST, an audit or the original test results.
 
 ## Verify
 

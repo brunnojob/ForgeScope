@@ -7,9 +7,19 @@ public static class HubExports
 {
     public static string Markdown(Investigation value)
     {
-        static string Text(string s) => s.Replace("<", "&lt;", StringComparison.Ordinal).Replace(">", "&gt;", StringComparison.Ordinal);
+        static string Text(string s)
+        {
+            var text = new StringBuilder();
+            foreach (char c in s)
+            {
+                if (char.IsControl(c) || char.IsWhiteSpace(c) || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format) text.Append(' ');
+                else if (char.IsLetterOrDigit(c) || c is '.' or '/') text.Append(c);
+                else text.Append("&#").Append((int)c).Append(';');
+            }
+            return text.ToString();
+        }
         var b = new StringBuilder("# ForgeScope investigation\n\n");
-        b.AppendLine(Text(value.Title)).AppendLine().Append("Source: ").AppendLine(value.Origin).Append("Snapshot: ").AppendLine(value.Commit).AppendLine();
+        b.AppendLine(Text(value.Title)).AppendLine().Append("Source: ").AppendLine(Text(value.Origin)).Append("Snapshot: ").AppendLine(Text(value.Commit)).AppendLine();
         foreach (var finding in Views.Items(value.Report, "findings"))
         {
             b.Append("## ").AppendLine(Text(Views.Text(finding,"title"))).AppendLine();

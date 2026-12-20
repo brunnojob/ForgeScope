@@ -80,3 +80,7 @@ Clique em **Iniciar demonstração** para percorrer seis etapas, com próximo, a
 ## Hub com login GitHub
 
 O [ForgeScope Hub](docs/HUB.md) acrescenta login com GitHub, análises por repositório/commit, importação opcional de logs do GitHub Actions, histórico PostgreSQL, planos versionados com bloqueios e validação de patches por executor local confiável. A interface oferece PT-BR/EN/ES e temas claro/escuro. A publicação exige configurar o OAuth App, a conexão do banco existente e as chaves persistentes no servidor. O Pages continua sendo a demonstração estática; login e banco rodam no Hub. Consulte o guia para implantação na Azure e o fluxo completo.
+
+## Privacidade e limites
+
+O relatório local é gravado em disco e omite linhas de log. Nomes, caminhos e diagnósticos podem ser sensíveis. Logs aceitam 20 arquivos, 2 MB e 60.000 linhas no total, com 5.000 grupos por motor. Diffs aceitam 2 MB, 500 seções e 60.000 linhas. O teto é de 16.384 unidades UTF-16 por linha nos dois casos. O Hub usa rede, cookies e PostgreSQL. A validação executa comandos explícitos em projetos confiáveis. Consulte [SECURITY.md](SECURITY.md).

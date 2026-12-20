@@ -25,6 +25,9 @@ public sealed class Analyzer(IConfiguration config)
     public static async Task<int> Execute(string executable, IEnumerable<string> argv, int timeout, CancellationToken ct)
     {
         var start = new ProcessStartInfo(executable) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var key in start.Environment.Keys.ToArray())
+            if (key.StartsWith("FORGESCOPE_", StringComparison.OrdinalIgnoreCase) || key is "GITHUB_TOKEN" or "GH_TOKEN" or "GITHUB_CLIENT_SECRET")
+                start.Environment.Remove(key);
         foreach (var arg in argv) start.ArgumentList.Add(arg);
         using var process = Process.Start(start) ?? throw new InvalidOperationException("Unable to start analyzer");
         // Drain continuously without retaining potentially sensitive/unbounded process output.

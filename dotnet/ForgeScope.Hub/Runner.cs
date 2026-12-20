@@ -34,7 +34,7 @@ public static class Runner
             if (!RemoteMatches(remote.Trim(), repository)) throw new InvalidOperationException("Checkout origin does not match --repository");
             if (!string.IsNullOrWhiteSpace(await Git(checkout, "status", "--porcelain"))) throw new InvalidOperationException("Checkout must be clean and committed");
             var head = (await Git(checkout, "rev-parse", "HEAD")).Trim();
-            using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = url, Timeout = TimeSpan.FromSeconds(30) };
+            using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = url, MaxResponseContentBufferSize = 4_000_000, Timeout = TimeSpan.FromSeconds(30) };
             http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
             using var claimed = await http.PostAsync("/api/runner/claim", new StringContent("{}", Encoding.UTF8, "application/json"));
             if (claimed.StatusCode == HttpStatusCode.NoContent) { Console.WriteLine("No queued validation"); return 0; }
@@ -65,7 +65,7 @@ public static class Runner
             using var completed = await http.PostAsJsonAsync("/api/runner/complete", completion); completed.EnsureSuccessStatusCode();
             Console.WriteLine(exit == 0 ? "Validation reported: failing before, passing after" : "Validation failed or could not complete"); return exit;
         }
-        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or KeyNotFoundException or JsonException or UriFormatException)
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or KeyNotFoundException or JsonException or UriFormatException or OperationCanceledException)
         { Console.Error.WriteLine("Runner failed: " + ex.GetType().Name); return 2; }
     }
     public static bool RemoteMatches(string remote, string repository) => new[] { $"https://github.com/{repository}", $"https://github.com/{repository}.git", $"git@github.com:{repository}", $"git@github.com:{repository}.git", $"ssh://git@github.com/{repository}.git" }.Contains(remote, StringComparer.OrdinalIgnoreCase);
@@ -73,6 +73,9 @@ public static class Runner
     {
         var start = new ProcessStartInfo("git") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var arg in new[] { "-c", "core.fsmonitor=false", "-C", checkout }.Concat(args)) start.ArgumentList.Add(arg);
+        start.Environment.Remove("FORGESCOPE_RUNNER_TOKEN");
+        start.Environment["GIT_NO_LAZY_FETCH"] = "1";
+        start.Environment["GIT_ALLOW_PROTOCOL"] = "";
         using var process = Process.Start(start)!; var output = process.StandardOutput.ReadToEndAsync(); var error = process.StandardError.ReadToEndAsync();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         try { await process.WaitForExitAsync(timeout.Token); }

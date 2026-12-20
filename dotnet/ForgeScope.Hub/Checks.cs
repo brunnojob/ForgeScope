@@ -11,6 +11,8 @@ public static class Checks
         void Denied(Action action) { try { action(); } catch (InvalidOperationException) { checks++; return; } throw new Exception("Expected review rejection"); }
         using var report = JsonDocument.Parse("{\"schema_version\":1,\"findings\":[]}");
         var value = new Investigation { OwnerId = "42", Repository = "owner/repo", Commit = new('a', 40), Title = "<script>bad</script>", Report = report.RootElement.Clone() };
+        Check(!HubExports.Markdown(value).Contains("<script>", StringComparison.Ordinal));
+        Check(!GitHub.LogHost(new Uri("https://127.0.0.1/log")) && !GitHub.LogHost(new Uri("https://x.blob.core.windows.net:444/log")));
         Check(value.Stage == "investigation"); Check(JsonSerializer.Serialize(value).Length > 0);
         value.Revise("Fix import\nVerify tests", "patch", "42"); var digest = value.Current.Digest;
         value.Comment(digest, "Missing rollback", true, 2, "42"); Denied(() => value.Decide(digest, "approved", "42"));

@@ -24,7 +24,7 @@ public final class Impact {
                 if(process.code()!=0)throw new IOException("C# worker failed");var c=obj(Json.parse(process.stdout()));
                 for(String field:List.of("edges","calls","symbols","warnings","dynamic_sites","unresolved_references"))arr(r.get(field)).addAll(arr(c.get(field)));
                 r.put("modules",num(r.get("modules"))+num(c.get("modules")));engine.put("csharp",m("status","ok","mode","Roslyn semantic model; no MSBuild evaluation"));
-            }catch(Exception e){engine.put("csharp",m("status","error","reason",e.getClass().getSimpleName()+": "+e.getMessage()));}
+            }catch(Exception e){engine.put("csharp",m("status","error","reason",e.getClass().getSimpleName()));}
         }else engine.put("csharp",m("status","skipped","reason","No C# files"));
         var seeds=new TreeSet<>(changed);
         if(symbol!=null){seeds.removeIf(p->arr(r.get("symbols")).stream().map(Data::obj).noneMatch(s->p.equals(s.get("path"))&&(symbol.equals(s.get("name"))||symbol.equals(s.get("qualified_name")))));if(seeds.isEmpty())arr(r.get("warnings")).add(m("path",symbol,"reason","Selected definition not found"));}
@@ -68,7 +68,7 @@ public final class Impact {
                         if(n.getMethodSelect().toString().contains(".forName")||n.getMethodSelect().toString().contains(".invoke"))arr(result.get("dynamic_sites")).add(m("path",path,"line",line(n),"expression",n.getMethodSelect().toString()));return super.visitMethodInvocation(n,v);}
                 }.scan(unit,null);
             }
-            for(var d:diagnostics.getDiagnostics().stream().limit(1000).toList())if(d.getKind()==Diagnostic.Kind.ERROR)arr(result.get("warnings")).add(m("path",d.getSource()==null?"":d.getSource().getName(),"line",d.getLineNumber(),"reason","Java compiler diagnostic in isolated analysis","code",d.getCode(),"detail",d.getMessage(Locale.ROOT)));
+            for(var d:diagnostics.getDiagnostics().stream().limit(1000).toList())if(d.getKind()==Diagnostic.Kind.ERROR)arr(result.get("warnings")).add(m("path",d.getSource()==null?"":d.getSource().getName(),"line",d.getLineNumber(),"reason","Java compiler diagnostic in isolated analysis","code",d.getCode(),"detail",d.getCode()));
             result.put("modules",num(result.get("modules"))+units.size());
         }finally{Files.deleteIfExists(noClasspath);}
     }

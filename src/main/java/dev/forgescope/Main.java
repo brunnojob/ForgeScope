@@ -15,7 +15,7 @@ public final class Main {
                   --symbol qualified.name       narrow starting files, not runtime impact
                   --diff change.diff            existing unified diff
                   --base HEAD~1                 tracked working-tree diff versus local commit
-                  --log build.log               repeatable existing log, 2 MB combined
+                  --log build.log               up to 20 text logs, 2 MB combined
                   --csharp-worker path.dll      built Roslyn worker, required for C# analysis
                   --baseline report.json        compare previous findings
                   --history history.sqlite      optional SQLite JDBC history
@@ -25,11 +25,18 @@ public final class Main {
                 No target code, build scripts or annotation processors run during scans.
                 """);return 0;}
             if(args[0].equals("validate"))return Validation.cli(Arrays.copyOfRange(args,1,args.length));
+            Report.checkPath(Path.of(args[0]));
             Path root=Path.of(args[0]).toAbsolutePath().normalize();var changed=new ArrayList<String>();var logs=new ArrayList<Map<String,Object>>();String symbol=null,diff="",base=null,fail="never";Path out=Path.of(".forgescope"),worker=null,prior=null,history=null;boolean diffSupplied=false;
+            int remainingLogBytes=2_000_000;
             for(int i=1;i<args.length;i++){
                 String key=args[i];if(i+1==args.length)throw new IllegalArgumentException("Missing value for "+key);String value=args[++i];switch(key){
                     case "--changed"->changed.add(Report.relative(value));case "--symbol"->symbol=value;case "--diff"->{diff=read(Path.of(value),2000000);diffSupplied=true;}case "--base"->base=value;
-                    case "--log"->logs.add(m("name",Path.of(value).getFileName().toString(),"text",read(Path.of(value),2000000)));
+                    case "--log"->{
+                        if(logs.size()>=20)throw new IllegalArgumentException("Too many logs");
+                        String log=read(Path.of(value),remainingLogBytes);
+                        remainingLogBytes-=log.getBytes(StandardCharsets.UTF_8).length;
+                        logs.add(m("name",Path.of(value).getFileName().toString(),"text",log));
+                    }
                     case "--csharp-worker"->worker=Path.of(value);case "--baseline"->prior=Path.of(value);case "--history"->history=Path.of(value);case "--output"->out=Path.of(value);case "--fail-on"->fail=value;
                     default->throw new IllegalArgumentException("Unknown option: "+key);
                 }
@@ -42,7 +49,10 @@ public final class Main {
             if(fail.equals("high")&&arr(report.get("findings")).stream().map(Data::obj).anyMatch(f->Set.of("high","error").contains(str(f.get("priority")))))return 1;
             if(fail.equals("engine-error")&&obj(report.get("engines")).values().stream().map(Data::obj).anyMatch(e->Set.of("error","unavailable").contains(str(e.get("status")))))return 2;
             return 0;
-        }catch(Exception e){System.err.println("ForgeScope: "+redact(str(e.getMessage())));return 2;}
+        }catch(Exception e){System.err.println("ForgeScope: invalid arguments, input or unavailable operation ("+e.getClass().getSimpleName()+")");return 2;}
     }
-    public static String read(Path path,int max)throws Exception{try(var in=Files.newInputStream(path)){byte[] data=in.readNBytes(max+1);if(data.length>max)throw new IllegalArgumentException("Input too large: "+path.getFileName());return StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(data)).toString();}}
+    public static String read(Path path,int max)throws Exception{
+        Report.checkPath(path);
+        if(!Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS))throw new IllegalArgumentException("Expected regular input");
+        try(var in=Files.newInputStream(path,LinkOption.NOFOLLOW_LINKS)){byte[] data=in.readNBytes(max+1);if(data.length>max)throw new IllegalArgumentException("Input too large: "+path.getFileName());return StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(data)).toString();}}
 }

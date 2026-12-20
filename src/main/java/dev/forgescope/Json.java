@@ -21,7 +21,7 @@ public final class Json {
         void ws(){while(i<s.length()&&" \t\r\n".indexOf(s.charAt(i))>=0)i++;}
         Object value(int depth){if(depth>100)throw bad();ws();if(i>=s.length())throw bad();char c=s.charAt(i);
             if(c=='"')return string();if(c=='{'||c=='['){i++;boolean object=c=='{';var map=new LinkedHashMap<String,Object>();var list=new ArrayList<Object>();ws();if(take(object?'}':']'))return object?map:list;
-                do {ws();if(object){if(i>=s.length()||s.charAt(i)!='"')throw bad();String key=string();ws();if(!take(':')||map.containsKey(key))throw bad();map.put(key,value(depth+1));}else list.add(value(depth+1));ws();if(take(object?'}':']'))return object?map:list;if(!take(','))throw bad();}while(true);}
+                do {ws();if(object){if(i>=s.length()||s.charAt(i)!='"')throw bad();String key=string();ws();if(!take(':')||map.containsKey(key)||key.equals("__proto__")||key.equals("prototype")||key.equals("constructor"))throw bad();map.put(key,value(depth+1));}else list.add(value(depth+1));ws();if(take(object?'}':']'))return object?map:list;if(!take(','))throw bad();}while(true);}
             for(String literal:List.of("true","false","null")){if(s.startsWith(literal,i)){i+=literal.length();return literal.equals("null")?null:literal.equals("true");}}
             int start=i;if(take('-')&&i==s.length())throw bad();if(take('0')){if(i<s.length()&&Character.isDigit(s.charAt(i)))throw bad();}else{if(i>=s.length()||s.charAt(i)<'1'||s.charAt(i)>'9')throw bad();while(i<s.length()&&Character.isDigit(s.charAt(i)))i++;}
             if(take('.')){int d=i;while(i<s.length()&&Character.isDigit(s.charAt(i)))i++;if(d==i)throw bad();}

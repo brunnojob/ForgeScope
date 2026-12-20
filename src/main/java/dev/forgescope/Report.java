@@ -8,7 +8,23 @@ import static dev.forgescope.Data.*;
 
 public final class Report {
     private Report() {}
-    public static String relative(String path){String p=path.replace('\\','/').replaceFirst("^\\./","");if(p.isBlank()||p.startsWith("/")||p.matches("^[A-Za-z]:.*")||Arrays.asList(p.split("/")).contains("..")||p.chars().anyMatch(c->c<32))throw new IllegalArgumentException("Expected a repository-relative path without control characters or ..");return p;}
+    static void checkPath(Path file)throws IOException{
+        String value=file.toString().replace('\\','/');
+        if(value.startsWith("//")||value.matches("^[A-Za-z]:[^/].*")||Arrays.asList(value.split("/")).contains(".."))
+            throw new IOException("Unsafe file path");
+        for(Path p=file.toAbsolutePath().normalize();p!=null;p=p.getParent())
+            if(Files.isSymbolicLink(p))throw new IOException("Symbolic links are not supported");
+    }
+    static String markdownText(Object value){
+        var out=new StringBuilder();
+        for(char c:str(value).toCharArray()){
+            if(Character.isISOControl(c)||Character.getType(c)==Character.FORMAT||c=='\u2028'||c=='\u2029')out.append(' ');
+            else if(Character.isLetterOrDigit(c)||" ./".indexOf(c)>=0)out.append(c);
+            else out.append("&#").append((int)c).append(';');
+        }
+        return out.toString();
+    }
+    public static String relative(String path){String p=path.replace('\\','/').replaceFirst("^\\./","");if(p.isBlank()||p.length()>4096||p.startsWith("/")||p.contains("//")||Arrays.asList(p.split("/")).contains(".")||p.matches("^[A-Za-z]:.*")||Arrays.asList(p.split("/")).contains("..")||p.chars().anyMatch(c->c<32))throw new IllegalArgumentException("Expected a repository-relative path without control characters or ..");return p;}
     public static Object resource(String name)throws Exception{try(var in=Report.class.getResourceAsStream("/"+name)){if(in==null)throw new IllegalStateException("Missing resource: "+name);return Json.parse(new String(in.readAllBytes(),StandardCharsets.UTF_8));}}
     public static Map<String,Object> make(Path root,List<String> inputChanged,String symbol,String diff,List<Map<String,Object>> logs,Path worker)throws Exception{
         if(diff.getBytes(StandardCharsets.UTF_8).length>2000000||logs.size()>20||logs.stream().mapToInt(l->str(l.get("text")).getBytes(StandardCharsets.UTF_8).length).sum()>2000000)throw new IllegalArgumentException("Diff/log input exceeds limits");
@@ -37,12 +53,14 @@ public final class Report {
         var rules=new LinkedHashMap<String,Object>();var results=new ArrayList<Object>();
         for(Object value:arr(report.get("findings"))){var f=obj(value);String id=f.get("engine")+"/"+f.get("rule");rules.putIfAbsent(id,m("id",id,"shortDescription",m("text",f.get("title"))));
             String level=switch(str(f.get("priority"))){case "high","error"->"error";case "medium"->"warning";default->"note";};var r=m("ruleId",id,"level",level,"message",m("text",f.get("title")+"\n"+f.get("evidence")+"\nNext: "+f.get("action")),"partialFingerprints",m("forgescope/v1",f.get("id")),"properties",m("engine",f.get("engine"),"correlation",f.get("correlation")));
-            String p=str(f.get("path"));if(!p.isBlank()){try{relative(p);String uri=Arrays.stream(p.split("/")).map(s->java.net.URLEncoder.encode(s,StandardCharsets.UTF_8).replace("+","%20")).collect(java.util.stream.Collectors.joining("/"));var physical=m("artifactLocation",m("uri",uri,"uriBaseId","%SRCROOT%"));if(num(f.get("line"))>0)physical.put("region",m("startLine",num(f.get("line"))));r.put("locations",List.of(m("physicalLocation",physical)));}catch(IllegalArgumentException ignored){}}
+            String p=str(f.get("path"));if(!p.isBlank()){try{p=relative(p);String uri=Arrays.stream(p.split("/")).map(s->java.net.URLEncoder.encode(s,StandardCharsets.UTF_8).replace("+","%20")).collect(java.util.stream.Collectors.joining("/"));var physical=m("artifactLocation",m("uri",uri,"uriBaseId","%SRCROOT%"));if(num(f.get("line"))>0)physical.put("region",m("startLine",num(f.get("line"))));r.put("locations",List.of(m("physicalLocation",physical)));}catch(IllegalArgumentException ignored){}}
             if(Set.of("new","existing").contains(str(f.get("status"))))r.put("baselineState",str(f.get("status")).equals("new")?"new":"unchanged");results.add(r);
         }return m("$schema","https://json.schemastore.org/sarif-2.1.0.json","version","2.1.0","runs",List.of(m("tool",m("driver",m("name","ForgeScope","version","0.3.0","informationUri","https://github.com/brunnojob/forgescope","rules",new ArrayList<>(rules.values()))),"results",results)));
     }
-    public static String markdown(Map<String,Object> r){var b=new StringBuilder("# ForgeScope investigation\n\nJava 21 + .NET 10 · "+html(r.get("project"))+"\n\n");for(Object v:arr(r.get("findings"))){var f=obj(v);b.append("## ").append(html(f.get("title"))).append("\n\n").append(html(f.get("engine"))).append(" · ").append(html(f.get("path"))).append(":").append(html(f.get("line"))).append("\n\n").append(html(f.get("evidence"))).append("\n\n").append(html(f.get("action"))).append("\n\n");}return b.toString().stripTrailing()+"\n";}
+    public static String markdown(Map<String,Object> r){var b=new StringBuilder("# ForgeScope investigation\n\nJava 21 + .NET 10 · "+markdownText(r.get("project"))+"\n\n");for(Object v:arr(r.get("findings"))){var f=obj(v);b.append("## ").append(markdownText(f.get("title"))).append("\n\n").append(markdownText(f.get("engine"))).append(" · ").append(markdownText(f.get("path"))).append(":").append(markdownText(f.get("line"))).append("\n\n").append(markdownText(f.get("evidence"))).append("\n\n").append(markdownText(f.get("action"))).append("\n\n");}return b.toString().stripTrailing()+"\n";}
     public static void save(Map<String,Object> report,Path out)throws Exception{
+        checkPath(out.resolve("assets/branding"));
+        for(String file:List.of("report.json","report.sarif","report.md","index.html","pt-br.html","es.html"))checkPath(out.resolve(file));
         Files.createDirectories(out);
         Path brand=out.resolve("assets/branding");Files.createDirectories(brand);
         for(String name:List.of("forgescope-github.png","forgescope-logo.png","favicon-32.png","apple-touch-icon.png","favicon.ico")){
@@ -54,9 +72,11 @@ public final class Report {
         Files.copy(brand.resolve("favicon.ico"),out.resolve("favicon.ico"),StandardCopyOption.REPLACE_EXISTING);
         write(out.resolve("report.json"),Json.write(report));write(out.resolve("report.sarif"),Json.write(sarif(report)));write(out.resolve("report.md"),markdown(report));for(String lang:List.of("en","pt-BR","es"))write(out.resolve(I18n.file(lang)),Html.render(report,lang));
     }
-    static void write(Path file,String text)throws IOException{Path tmp=Files.createTempFile(file.toAbsolutePath().getParent(),".forgescope-",".tmp");try{Files.writeString(tmp,text);try{Files.move(tmp,file,StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);}catch(AtomicMoveNotSupportedException e){Files.move(tmp,file,StandardCopyOption.REPLACE_EXISTING);}}finally{Files.deleteIfExists(tmp);}}
+    static void write(Path file,String text)throws IOException{checkPath(file);Path tmp=Files.createTempFile(file.toAbsolutePath().getParent(),".forgescope-",".tmp");try{Files.writeString(tmp,text);try{Files.move(tmp,file,StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);}catch(AtomicMoveNotSupportedException e){Files.move(tmp,file,StandardCopyOption.REPLACE_EXISTING);}}finally{Files.deleteIfExists(tmp);}}
     public static void history(Map<String,Object> report,Path database)throws Exception{
-        try{Class.forName("org.sqlite.JDBC");}catch(ClassNotFoundException e){throw new IOException("SQLite history requires the SQLite JDBC distribution; build with --with-history or use Maven package",e);}
+        try{Class.forName("org.sqlite.JDBC");}catch(ClassNotFoundException e){throw new IOException("SQLite history requires the SQLite JDBC distribution; run java tools/Dependencies.java or use Maven package",e);}
+        if(database.toString().contains("?"))throw new IOException("Invalid history filename");
+        for(String suffix:List.of("","-wal","-shm","-journal"))checkPath(Path.of(database+suffix));
         Path parent=database.toAbsolutePath().getParent();Files.createDirectories(parent);
         try(var c=DriverManager.getConnection("jdbc:sqlite:"+database.toAbsolutePath())){c.setAutoCommit(false);try(var s=c.createStatement()){s.execute("CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY, created_at TEXT DEFAULT CURRENT_TIMESTAMP, project TEXT, report TEXT)");}try(var p=c.prepareStatement("INSERT INTO runs(project,report) VALUES (?,?)")){p.setString(1,str(report.get("project")));p.setString(2,Json.write(report));p.executeUpdate();}c.commit();}
     }

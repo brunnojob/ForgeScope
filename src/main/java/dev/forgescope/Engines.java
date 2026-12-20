@@ -15,15 +15,23 @@ public final class Engines {
     static void add(List<Object> rows,String e,String r,String t,String level,String path,Integer line,String proof,String next){rows.add(finding(e,r,t,level,path,line,proof,next));}
     public static Map<String,Object> resource(String name)throws Exception{try(var in=Engines.class.getResourceAsStream("/"+name)){if(in==null)throw new IllegalStateException("Missing resource "+name);return obj(Json.parse(new String(in.readAllBytes(),StandardCharsets.UTF_8)));}}
     public record Patch(List<String> paths,List<Object> findings,List<Object> warnings) {}
+    static String[] lines(String text,int limit){
+        if(text.indexOf('\0')>=0||text.startsWith("PK\u0003\u0004")||text.startsWith("PK\u0005\u0006")||text.startsWith("PK\u0007\u0008"))
+            throw new IllegalArgumentException("Expected plain text");
+        String[] result=text.split("\\R",limit+1);
+        if(result.length>limit)throw new IllegalArgumentException("Line limit exceeded");
+        for(String line:result)if(line.length()>16384)throw new IllegalArgumentException("Line too long");
+        return result;
+    }
     public static Patch diff(String text){
         var findings=new ArrayList<Object>();var paths=new LinkedHashSet<String>();var warnings=new ArrayList<Object>();
-        String path=null;int newLine=0,files=0,lineCount=0;boolean sourceChanged=false,testChanged=false;var addedFiles=new HashSet<String>();var deletedPaths=new HashSet<String>();
-        for(String line:text.split("\\R",-1)){
-            if(++lineCount>60000)throw new IllegalArgumentException("Patch exceeds 60,000 lines");
+        String path=null;int newLine=0,files=0,sections=0;boolean sourceChanged=false,testChanged=false;var addedFiles=new LinkedHashSet<String>();var deletedPaths=new HashSet<String>();
+        for(String line:lines(text,60000)){
+            if(line.startsWith("--- ")&&++sections>500)throw new IllegalArgumentException("Patch exceeds 500 sections");
             if(line.startsWith("diff --git ")){if(++files>500)throw new IllegalArgumentException("Patch exceeds 500 files");path=null;newLine=0;continue;}
             if(line.startsWith("--- ")||line.startsWith("+++ ")){
                 String header=line.substring(4).split("\t",2)[0];if(header.equals("/dev/null")){if(line.startsWith("+++")&&path!=null)deletedPaths.add(path);continue;}
-                String parsed=patchPath(header);if(line.startsWith("+++ ")||path==null){path=parsed;paths.add(path);}
+                String parsed=patchPath(header);if(line.startsWith("+++ ")||path==null){path=parsed;paths.add(path);if(paths.size()>500)throw new IllegalArgumentException("Patch exceeds 500 paths");}
                 continue;
             }
             if(line.startsWith("@@")){var m=Pattern.compile("\\+(\\d+)").matcher(line);if(m.find())newLine=Integer.parseInt(m.group(1))-1;continue;}
@@ -83,16 +91,24 @@ public final class Engines {
     }
     public static List<Object> logs(List<Map<String,Object>> logs,Map<String,String> files)throws Exception{
         var rows=new ArrayList<Object>();var catalog=resource("log-rules.json");var compiled=new HashMap<String,Pattern>();
+        var python=Pattern.compile("File \"([^\"]+)\", line (\\d+)");
+        var locationPattern=Pattern.compile("(?:^|\\s)([^\\s():]+\\.[A-Za-z0-9]+)(?::(\\d+)|\\((\\d+),\\d+\\))");
+        var sources=new HashMap<String,Optional<String>>();
         for(String engine:List.of("cifuse","devrescue")){
             var groups=new LinkedHashMap<String,Map<String,Object>>();
-            for(var log:logs){String name=str(log.get("name"));String[] lines=redact(str(log.get("text"))).split("\\R",-1);String remembered=null;Integer rememberedLine=null;
+            int remaining=60000;
+            for(var log:logs){String name=str(log.get("name"));String[] lines=lines(str(log.get("text")),remaining);
+                remaining-=lines.length;
+                for(int j=0;j<lines.length;j++)lines[j]=redact(lines[j]);
+                String remembered=null;Integer rememberedLine=null;
                 for(int i=0;i<lines.length;i++){
-                    String line=lines[i];var py=Pattern.compile("File \"([^\"]+)\", line (\\d+)").matcher(line);if(py.find()){remembered=py.group(1);rememberedLine=Integer.parseInt(py.group(2));}
-                    var loc=Pattern.compile("(?:^|\\s)([^\\s():]+\\.[A-Za-z0-9]+)(?::(\\d+)|\\((\\d+),\\d+\\))").matcher(line);String location=remembered;Integer at=rememberedLine;if(loc.find()){location=loc.group(1);at=Integer.parseInt(loc.group(2)!=null?loc.group(2):loc.group(3));}
+                    String line=lines[i];var py=python.matcher(line);if(py.find()){remembered=py.group(1);rememberedLine=Integer.parseInt(py.group(2));}
+                    var loc=locationPattern.matcher(line);String location=remembered;Integer at=rememberedLine;if(loc.find()){location=loc.group(1);at=Integer.parseInt(loc.group(2)!=null?loc.group(2):loc.group(3));}
                     for(Object ruleValue:arr(catalog.get(engine))){var rule=obj(ruleValue);int flags=str(rule.get("flags")).contains("i")?Pattern.CASE_INSENSITIVE:0;
                         String patternKey=engine+":"+str(rule.get("id"));Pattern pattern=compiled.computeIfAbsent(patternKey,k->Pattern.compile(str(rule.get("pattern")),flags));if(!pattern.matcher(line).find())continue;
-                        String path=source(files,location),ruleId=str(rule.get("id"));String sig=engine+":"+ruleId+":"+line.trim().replaceAll("\\b\\d+\\b","#").toLowerCase(Locale.ROOT)+":"+str(path);
-                        var item=groups.get(sig);if(item==null){item=finding(engine,ruleId,str(rule.get("title")),"medium",path,at,line.substring(0,Math.min(line.length(),1200)),str(rule.get("action")));item.put("count",0);item.put("locations",new ArrayList<Object>());item.put("log",name);item.put("log_line",i+1);groups.put(sig,item);}item.put("count",num(item.get("count"))+1);var occurrences=arr(item.get("locations"));if(occurrences.size()<8){var context=new ArrayList<String>();for(int atLine=Math.max(0,i-1);atLine<=Math.min(lines.length-1,i+1);atLine++)context.add(lines[atLine].substring(0,Math.min(500,lines[atLine].length())));occurrences.add(m("log",name,"line",i+1,"context",context));}
+                        String path=location==null?null:sources.computeIfAbsent(location,k->Optional.ofNullable(source(files,k))).orElse(null);
+                        String ruleId=str(rule.get("id"));String sig=engine+":"+ruleId+":"+line.trim().replaceAll("\\b\\d+\\b","#").toLowerCase(Locale.ROOT)+":"+str(path);
+                        var item=groups.get(sig);if(item==null){if(groups.size()>=5000)throw new IllegalArgumentException("Too many log groups");item=finding(engine,ruleId,str(rule.get("title")),"medium",path,at,line.substring(0,Math.min(line.length(),1200)),str(rule.get("action")));item.put("evidence",str(rule.get("title")));item.put("count",0);item.put("locations",new ArrayList<Object>());item.put("log",name);item.put("log_line",i+1);groups.put(sig,item);}item.put("count",num(item.get("count"))+1);var occurrences=arr(item.get("locations"));if(occurrences.size()<8){occurrences.add(m("log",name,"line",i+1,"context",List.of()));}
                         if(engine.equals("cifuse"))break;
                     }
                     if(line.isBlank()){remembered=null;rememberedLine=null;}

@@ -38,11 +38,10 @@ final class GitHub {
     }
 
     static byte[] privateKeyDer(String pem) {
-        boolean pkcs1 = pem.contains("-----BEGIN RSA PRIVATE KEY-----");
-        String encoded = pem.replace("-----BEGIN PRIVATE KEY-----", "")
-            .replace("-----END PRIVATE KEY-----", "")
-            .replace("-----BEGIN RSA PRIVATE KEY-----", "")
-            .replace("-----END RSA PRIVATE KEY-----", "")
+        boolean pkcs1 = pem.contains("BEGIN RSA PRIVATE KEY");
+        String label = pkcs1 ? "RSA PRIVATE KEY" : "PRIVATE KEY";
+        String encoded = pem.replace("-----BEGIN " + label + "-----", "")
+            .replace("-----END " + label + "-----", "")
             .replaceAll("\\s", "");
         byte[] key = Base64.getDecoder().decode(encoded);
         if (!pkcs1) return key;
@@ -82,7 +81,19 @@ final class GitHub {
 
     JsonNode get(String path) throws Exception { return request("GET", path, null); }
 
+    static HttpResponse.BodyHandler<byte[]> bounded(int limit) {
+        return info -> {
+            var output = new ByteArrayOutputStream();
+            var subscriber = HttpResponse.BodySubscribers.ofByteArrayConsumer(chunk -> chunk.ifPresent(bytes -> {
+                if (bytes.length > limit - output.size()) throw new IllegalStateException("GitHub response exceeds limit");
+                output.writeBytes(bytes);
+            }));
+            return HttpResponse.BodySubscribers.mapping(subscriber, ignored -> output.toByteArray());
+        };
+    }
+
     JsonNode request(String method, String path, Object body) throws Exception {
+        if (!path.startsWith("/") || path.startsWith("//")) throw new IllegalArgumentException("Invalid GitHub path");
         var request = HttpRequest.newBuilder(URI.create("https://api.github.com" + path))
             .timeout(Duration.ofSeconds(30))
             .header("Authorization", "Bearer " + token)
@@ -91,7 +102,7 @@ final class GitHub {
             .header("Content-Type", "application/json")
             .method(method, body == null ? HttpRequest.BodyPublishers.noBody()
                 : HttpRequest.BodyPublishers.ofByteArray(json.writeValueAsBytes(body))).build();
-        var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        var response = client.send(request, bounded(8_000_000));
         if (response.statusCode() < 200 || response.statusCode() >= 300)
             throw new java.io.IOException("GitHub API returned HTTP " + response.statusCode());
         return json.readTree(response.body());
@@ -109,11 +120,9 @@ final class GitHub {
             || !host.toLowerCase(Locale.ROOT).matches("[a-z0-9-]+\\.blob\\.core\\.windows\\.net"))
             throw new java.io.IOException("Unsupported GitHub log storage host");
         var download = HttpRequest.newBuilder(location).timeout(Duration.ofSeconds(15)).build();
-        var response = client.send(download, HttpResponse.BodyHandlers.ofInputStream());
-        try (var body = response.body()) {
-            if (response.statusCode() != 200) throw new java.io.IOException("Job log download unavailable");
-            return new String(body.readNBytes(120_000), java.nio.charset.StandardCharsets.UTF_8);
-        }
+        var response = client.send(download, bounded(120_000));
+        if (response.statusCode() != 200) throw new java.io.IOException("Job log download unavailable");
+        return java.nio.charset.StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(response.body())).toString();
     }
 
     List<JsonNode> list(String path, String key) throws Exception {

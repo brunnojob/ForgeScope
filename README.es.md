@@ -72,3 +72,7 @@ MIT. God first.
 ## Hub con acceso GitHub
 
 [ForgeScope Hub](docs/HUB.md) añade acceso con GitHub, investigaciones por repositorio/commit, importación opcional de logs de GitHub Actions, historial PostgreSQL, planes versionados con bloqueos y validación de parches mediante un ejecutor local de confianza. La interfaz ofrece ES/EN/PT-BR y temas claro/oscuro. La publicación requiere configurar la OAuth App, la conexión a la base existente y las claves persistentes del servidor. Pages sigue siendo la demostración estática; el acceso y la base funcionan en el Hub. Consulta la guía para el despliegue en Azure y el flujo completo.
+
+## Privacidad y límites
+
+El informe local se guarda en disco y omite líneas del registro. Los nombres, rutas y diagnósticos pueden ser sensibles. Los registros admiten 20 archivos, 2 MB y 60.000 líneas en total, con 5.000 grupos por motor. Los parches admiten 2 MB, 500 secciones y 60.000 líneas. Ambos limitan cada línea a 16.384 unidades UTF-16. El Hub usa red, cookies y PostgreSQL. La validación ejecuta comandos explícitos en proyectos de confianza. Consulte [SECURITY.md](SECURITY.md).

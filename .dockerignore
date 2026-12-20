@@ -9,3 +9,11 @@ target
 **/*.pfx
 **/*.sqlite*
 **/keys
+
+**/.env*
+**/*.key
+**/*.p12
+**/*.dump
+**/*.db
+**/target/
+_site/
