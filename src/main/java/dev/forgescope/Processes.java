@@ -12,7 +12,20 @@ public final class Processes {
         Path out=Files.createTempFile("forgescope-out-",".tmp"),err=Files.createTempFile("forgescope-err-",".tmp");Process process=null;
         try {
             var builder=new ProcessBuilder(argv).directory(cwd.toFile()).redirectOutput(out.toFile()).redirectError(err.toFile());
-            process=builder.start();try(var stdin=process.getOutputStream()){if(input!=null)stdin.write(input.getBytes(StandardCharsets.UTF_8));}
+            var env=builder.environment();
+            env.keySet().removeIf(k->k.startsWith("FORGESCOPE_")||Set.of("GITHUB_TOKEN","GH_TOKEN","GITHUB_CLIENT_SECRET").contains(k));
+            if(argv.getFirst().equals("git")){
+                env.put("GIT_NO_LAZY_FETCH","1");
+                env.put("GIT_ALLOW_PROTOCOL","");
+                env.put("GIT_TERMINAL_PROMPT","0");
+            }
+            process=builder.start();
+            var stdin=process.getOutputStream();
+            if(input==null)stdin.close();
+            else Thread.startVirtualThread(()->{
+                try(stdin){stdin.write(input.getBytes(StandardCharsets.UTF_8));}
+                catch(IOException ignored){ /* Process termination closes its input. */ }
+            });
             long until=System.nanoTime()+Duration.ofSeconds(seconds).toNanos();boolean timeout=false;
             while(!process.waitFor(100,TimeUnit.MILLISECONDS)){if(System.nanoTime()>until||Files.size(out)>limit||Files.size(err)>limit){timeout=true;process.descendants().forEach(ProcessHandle::destroyForcibly);process.destroyForcibly();process.waitFor();break;}}
             if(Files.size(out)>limit||Files.size(err)>limit)throw new IOException("Process output limit exceeded");
@@ -37,8 +50,20 @@ public final class Processes {
         if(base.isBlank()||base.startsWith("-"))throw new IllegalArgumentException("Invalid base revision");
         var rev=run(git(root,"rev-parse","--verify","--end-of-options",base+"^{commit}"),root,null,15,2000000);
         if(rev.code()!=0)throw new IOException("Cannot resolve base commit");String sha=rev.stdout().trim();
-        var diff=run(git(root,"diff","--relative","--no-ext-diff","--no-textconv","--no-color","--no-renames",sha,"--"),root,null,30,2000000);
-        var names=run(git(root,"diff","--relative","--no-ext-diff","--no-textconv","--no-renames","--name-only","-z",sha,"--"),root,null,30,2000000);
+        var options=git(root);
+        var config=run(git(root,"config","--name-only","--null","--list"),root,null,10,2000000);
+        if(config.code()!=0)throw new IOException("Could not read Git settings");
+        for(String key:config.stdout().split("\u0000")){
+            if(key.matches("filter\\..*\\.(?:clean|smudge|process|required)")){
+                options.add("-c");
+                options.add(key+(key.endsWith(".required")?"=false":"="));
+            }
+        }
+        var patch=new ArrayList<>(options);
+        patch.addAll(List.of("diff","--relative","--no-ext-diff","--no-textconv","--no-color","--no-renames",sha,"--"));
+        var diff=run(patch,root,null,30,2000000);
+        options.addAll(List.of("diff","--relative","--no-ext-diff","--no-textconv","--no-renames","--name-only","-z",sha,"--"));
+        var names=run(options,root,null,30,2000000);
         if(diff.code()!=0||names.code()!=0)throw new IOException("Cannot read Git diff");
         return new Diff(diff.stdout(),sha,Arrays.stream(names.stdout().split("\u0000")).filter(s->!s.isBlank()).toList());
     }

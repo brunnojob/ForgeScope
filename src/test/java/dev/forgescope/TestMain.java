@@ -20,6 +20,16 @@ public final class TestMain {
         for(String invalid:List.of("{\"a\":1,\"a\":2}","[01]","[1,]","{","true false","\"a\n\"","[NaN]"))rejects(()->Json.parse(invalid),"Strict JSON rejects "+invalid);
         rejects(()->Json.parse("[".repeat(102)+"]".repeat(102)),"JSON depth bound");
         for(String invalid:List.of("../escape","/tmp/a","C:\\a.java","a\n.java"))rejects(()->Report.relative(invalid),"Relative path validation");
+        rejects(()->Json.parse("{\"constructor\":{}}"),"Reserved baseline keys");
+        rejects(()->Json.parse("{\"__proto__\":{}}"),"Prototype keys");
+        rejects(()->Engines.diff("diff --git a/a b/a\n".repeat(501)),"Git section count");
+        rejects(()->Engines.diff("--- a/a\n+++ b/a\n".repeat(501)),"Plain diff section count");
+        rejects(()->Engines.diff("\n".repeat(60000)),"Physical lines");
+        rejects(()->Engines.diff("PK\u0003\u0004\n--- a/a\n+++ b/a"),"ZIP input");
+        rejects(()->Engines.diff("--- a/a\n+++ b/a\n+\0"),"NUL input");
+        rejects(()->Engines.diff("--- a/a\n+++ b/a\n+"+" ".repeat(100000)),"Bounded lines");
+        check(!Report.markdownText("\u0060\u0060\u0060|[x]\n<script>javascript:").contains("\u0060"),"Markdown delimiter");
+        check(!redact("Authorization: Basic private-sentinel").contains("private-sentinel"),"Basic authorization");
         var impact=Impact.analyze(sample(),List.of("src/shop/Pricing.java"),null,null);
         check(num(impact.get("modules"))==4,"Java source modules");check(arr(impact.get("affected")).size()==4,"Transitive semantic impact");
         check(arr(impact.get("test_candidates")).contains("tests/shop/OrdersTest.java"),"Test candidate reachability");
@@ -52,6 +62,42 @@ public final class TestMain {
             var inv=Inventory.read(repo);check(inv.files().size()==1,"Secret names, binary and symlink exclusions");check(!inv.skipped().isEmpty(),"Skipped inventory is visible");
             var report=Report.make(repo,List.of("Safe.java"),null,"",List.of(),null);check(System.getProperty("forgescope.target.executed")==null,"Target code not initialized");check(arr(obj(report.get("artifacts")).get("signals")).stream().map(Data::obj).anyMatch(x->str(x.get("verification")).equals("pcap header")),"RevScope recognizes capture header");check(arr(report.get("tools")).stream().map(Data::obj).anyMatch(x->str(x.get("id")).equals("wireshark")),"RevScope suggests packet viewer");
             report.put("project","</script><img onerror=alert(1)>");String html=Html.render(report);check(!html.contains("</script><img"),"HTML encoding");check(!html.contains("<script"),"No JavaScript in portable report");
+            var privateReport=Report.make(repo,List.of(),null,"",List.of(m("name","a.log","text","Error: private-sentinel\n    at secret.js:3:1\nENOSPC private-sentinel")),null);
+            check(!arr(privateReport.get("findings")).isEmpty(),"Report has diagnostics");
+            var logOnly=Report.make(repo,List.of(),null,"",List.of(m("name","service.log","text",
+                "Error: Cannot find module 'moduleAlpha'\nError: Cannot find module 'moduleBeta'\nError: Cannot find module 'moduleAlpha'")),null);
+            var logSarif=Report.sarif(logOnly);
+            for (String output : List.of(Html.render(logOnly), Html.render(logOnly,"pt-BR"), Html.render(logOnly,"es"),
+                    Report.markdown(logOnly), Json.write(logSarif))) {
+                check(output.contains("Log service.log:1 (x2)") && output.contains("Log service.log:2 (x1)"),
+                    "Separate source-less modules by first log line and count");
+                check(!output.contains("moduleAlpha") && !output.contains("moduleBeta"), "Omit raw module names");
+            }
+            var logResults=arr(obj(arr(logSarif.get("runs")).getFirst()).get("results")).stream().map(Data::obj)
+                .filter(v->"cifuse/missing-module".equals(v.get("ruleId"))).toList();
+            check(logResults.size()==2,"Both module groups reach SARIF");
+            for (var result : logResults) {
+                var props=obj(result.get("properties"));
+                int line=num(props.get("logLine"));
+                check("service.log".equals(props.get("logName")) && (line==1 || line==2) &&
+                    num(props.get("occurrenceCount"))==(line==1?2:1) && !result.containsKey("locations"),
+                    "Structured log reference without a synthetic source path");
+            }
+            var named=m("path",null,"log","internal/ci<test>.log","log_line",3,"count",1);
+            check(Report.logReference(named).markdown().equals("Log ci&#60;test&#62;.log:3 (x1)"),"Escape log basename");
+            named.put("path","src/Example.java");
+            check(Report.logReference(named)==null,"Source path takes precedence");
+            for(String output:List.of(Json.write(privateReport),Report.markdown(privateReport),Json.write(Report.sarif(privateReport)),Html.render(privateReport)))
+                check(!output.contains("private-sentinel")&&!output.contains("secret.js:3:1"),"No raw logs in reports");
+            check(html.contains("Content-Security-Policy")&&!html.contains("localStorage"),"Offline HTML");
+            Path invalid=repo.resolve("invalid.log");Files.write(invalid,new byte[]{(byte)255});
+            rejects(()->Main.read(invalid,2),"Malformed UTF-8");
+            rejects(()->Main.read(invalid,0),"Byte limit");
+            rejects(()->Main.read(repo.resolve("../outside"),2),"Parent path");
+            if(Files.isSymbolicLink(repo.resolve("link.java"))){
+                rejects(()->Main.read(repo.resolve("link.java"),1000),"Input link");
+                rejects(()->Report.write(repo.resolve("link.java"),"changed"),"Output link");
+            }
             var sarif=Report.sarif(report);check(sarif.get("version").equals("2.1.0"),"SARIF version");
             Path out=repo.resolve(".forgescope");Report.save(report,out);check(Files.isRegularFile(out.resolve("index.html"))&&Files.isRegularFile(out.resolve("report.sarif")),"Report files generated");
             var previous=Json.parse(Json.write(report));Report.baseline(report,previous);check(num(obj(report.get("comparison")).get("new"))==0,"Baseline stable identities");rejects(()->Report.baseline(report,m("schema_version",1,"findings",List.of("bad"))),"Malformed baseline entries");
@@ -78,6 +124,11 @@ public final class TestMain {
         try{git(root,"init");git(root,"config","core.autocrlf","false");git(root,"config","user.name","Test");git(root,"config","user.email","test@example.com");
             Files.writeString(root.resolve("value.txt"),"before\n");Files.writeString(root.resolve("Check.java"),"import java.nio.file.*; class Check { public static void main(String[] a) throws Exception { if(!Files.readString(Path.of(\"value.txt\")).equals(\"after\\n\")) System.exit(1); } }");
             git(root,"add",".");git(root,"commit","-m","fixture");Files.writeString(root.resolve("value.txt"),"after\n");var diff=Processes.diff(root,"HEAD");check(diff.paths().equals(List.of("value.txt")),"Git changed inventory");check(diff.text().contains("+after"),"Git tracked working-tree diff");rejects(()->Processes.diff(root,"--output=bad"),"Git option injection rejection");
+            git(root,"config","filter.noexec.clean","false");
+            git(root,"config","filter.noexec.required","true");
+            Files.writeString(root.resolve(".gitattributes"),"value.txt filter=noexec\n");
+            check(Processes.diff(root,"HEAD").text().equals(diff.text()),"Local Git filter disabled");
+            Files.delete(root.resolve(".gitattributes"));
             Files.writeString(patch,diff.text());git(root,"checkout","--","value.txt");
             var valid=Validation.validate(root,patch,List.of(Path.of(System.getProperty("java.home"),"bin","java").toString(),"Check.java"),30);check(Boolean.TRUE.equals(valid.get("validated")),"Before-fail / after-pass patch validation: "+Json.write(valid));check(Files.readString(root.resolve("value.txt")).equals("before\n"),"Original checkout preserved");check(Processes.run(Processes.git(root,"status","--porcelain"),root,null,10,10000).stdout().isBlank(),"Validation worktree cleanup");
         }finally{delete(root);Files.deleteIfExists(patch);}

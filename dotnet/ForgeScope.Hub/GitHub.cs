@@ -10,6 +10,9 @@ public sealed class GitHub(HttpClient http)
 {
     public async Task<string> Read(string path, string token, int limit, string accept = "application/vnd.github+json", CancellationToken ct = default)
     {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(30));
+        ct = deadline.Token;
         if (!path.StartsWith('/') || path.StartsWith("//", StringComparison.Ordinal)) throw new InvalidOperationException("Invalid GitHub API path");
         using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.github.com" + path);
         request.Headers.UserAgent.ParseAdd("ForgeScope/0.4"); request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
@@ -75,10 +78,13 @@ public sealed class GitHub(HttpClient http)
         var latest = await Json($"/repos/{repository}/commits/{branch}", token, ct); commit = latest.GetProperty("sha").GetString()!;
         var value = await Snapshot(owner, token, repository, repository, commit, null, diff, log, analyzer, ct); value.Ci = ci; return value;
     }
-    public static bool LogHost(Uri uri) => uri.Scheme == "https" && uri.Port == 443 && uri.UserInfo.Length == 0 &&
+    public static bool LogHost(Uri uri) => uri.IsAbsoluteUri && uri.Scheme == "https" && uri.Port == 443 && uri.UserInfo.Length == 0 &&
         (uri.Host.EndsWith(".blob.core.windows.net", StringComparison.OrdinalIgnoreCase) || uri.Host.EndsWith(".actions.githubusercontent.com", StringComparison.OrdinalIgnoreCase));
     public async Task<string> JobLog(string repository, long job, string token, CancellationToken ct)
     {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(30));
+        ct = deadline.Token;
         using var request = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{repository}/actions/jobs/{job}/logs");
         request.Headers.UserAgent.ParseAdd("ForgeScope/0.4"); request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var redirect = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
@@ -93,6 +99,9 @@ public sealed class GitHub(HttpClient http)
     }
     async Task<string> Logs(string repository, long run, string token, CancellationToken ct)
     {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(30));
+        ct = deadline.Token;
         using var request = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{repository}/actions/runs/{run}/logs");
         request.Headers.UserAgent.ParseAdd("ForgeScope/0.4"); request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var redirect = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);

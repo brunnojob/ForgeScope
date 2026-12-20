@@ -5,8 +5,8 @@ import static dev.forgescope.Data.*;
 
 public final class Validation {
     public static Map<String,Object> validate(Path root,Path patch,List<String> argv,int timeout)throws Exception{
-        if(argv.isEmpty()||argv.stream().anyMatch(String::isBlank)||timeout<1||timeout>300)throw new IllegalArgumentException("An explicit nonempty test argv and 1–300 second timeout are required");
-        root=root.toRealPath();patch=patch.toRealPath();if(Files.size(patch)>2000000)throw new IllegalArgumentException("Patch exceeds 2 MB");
+        if(argv.isEmpty()||argv.getFirst().startsWith("-")||argv.stream().anyMatch(String::isBlank)||timeout<1||timeout>300)throw new IllegalArgumentException("An explicit nonempty test argv and 1–300 second timeout are required");
+        Report.checkPath(patch);root=root.toRealPath();patch=patch.toRealPath();if(!Files.isRegularFile(patch)||Files.size(patch)>2000000)throw new IllegalArgumentException("Patch exceeds 2 MB");
         var status=Processes.run(Processes.git(root,"status","--porcelain"),root,null,20,2000000);if(status.code()!=0||!status.stdout().isBlank())throw new IllegalArgumentException("Validation requires a clean, committed trusted repository");
         Path temp=Files.createTempDirectory("forgescope-validation-"),work=temp.resolve("checkout");boolean added=false;
         try{

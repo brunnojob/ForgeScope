@@ -29,6 +29,26 @@ try
     using(var request=new HttpRequestMessage(HttpMethod.Post,"/scan")){request.Headers.Add("Origin","https://external.example");request.Content=new FormUrlEncodedContent(new Dictionary<string,string>{{"nonce",token}});using var response=await client.SendAsync(request);Check(response.StatusCode==HttpStatusCode.Forbidden,"cross-origin scan rejection");}
     using(var response=await client.PostAsync("/scan",new FormUrlEncodedContent(new Dictionary<string,string>{{"nonce",token},{"base",""},{"changed","java/src/shop/Pricing.java"},{"lang","es"},{"theme","light"}}))){Check(response.StatusCode==HttpStatusCode.Redirect,"real Java scan from C# workbench");Check(response.Headers.Location?.ToString()=="/?lang=es&theme=light","scan preserves selected language and theme");}
     using(var data=JsonDocument.Parse(await File.ReadAllTextAsync(report)))Check(data.RootElement.GetProperty("impact").GetProperty("engines").GetProperty("csharp").GetProperty("status").GetString()=="ok","scan invokes Roslyn worker");
+    // Serve an actual Java scan of two different failures with no repository location.
+    string empty = Directory.CreateDirectory(Path.Combine(temp, "empty")).FullName;
+    string logFile = Path.Combine(temp, "service.log");
+    await File.WriteAllTextAsync(logFile, "Error: Cannot find module 'moduleAlpha'\nError: Cannot find module 'moduleBeta'\nError: Cannot find module 'moduleAlpha'");
+    var scan = new ProcessStartInfo("java") { UseShellExecute=false, RedirectStandardOutput=true };
+    foreach (string arg in new[] { "-jar", jar, empty, "--log", logFile, "--output", temp }) scan.ArgumentList.Add(arg);
+    using (var analysis = Process.Start(scan)!)
+    {
+        await analysis.StandardOutput.ReadToEndAsync();
+        await analysis.WaitForExitAsync();
+        Check(analysis.ExitCode==0, "source-less Java log scan");
+    }
+    foreach (string output in new[] { await client.GetStringAsync("/?engine=cifuse"),
+        await File.ReadAllTextAsync(Path.Combine(temp, "index.html")),
+        await File.ReadAllTextAsync(Path.Combine(temp, "report.md")), await client.GetStringAsync("/report.sarif") })
+    {
+        Check(output.Contains("Log service.log:1 (x2)") && output.Contains("Log service.log:2 (x1)"),
+            "distinguish missing modules by log and count");
+        Check(!output.Contains("moduleAlpha") && !output.Contains("moduleBeta"), "omit log excerpts");
+    }
     Console.WriteLine($"C# workbench HTTP: {checks} end-to-end checks passed");
 }
 finally

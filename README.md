@@ -50,7 +50,7 @@ ForgeScope runs a **local Java/.NET investigation** and presents its evidence in
 | Source project | ForgeScope capability | Boundary |
 | --- | --- | --- |
 | [PatchScope](https://github.com/brunnojob/patchscope) | Unified diff review: sensitive changes, privileged workflows, action pinning and test-scope prompts | A subset of PatchScope rules, not full feature parity |
-| [CIFuse](https://github.com/brunnojob/cifuse) | CI-log grouping with redacted context and source locations, plus bounded JS/TS relative-import checks | Not the full CIFuse repair/PR workflow; no automatic fix claims |
+| [CIFuse](https://github.com/brunnojob/cifuse) | CI-log grouping with source locations or log references and counts, plus bounded JS/TS relative-import checks | Not the full CIFuse repair/PR workflow; no automatic fix claims |
 | [RepoRelief](https://github.com/brunnojob/reporelief) | README, license, workflow, broken-link, TODO/FIXME and conventional test-name audit | Heuristic maintenance checks, not measured coverage |
 | Java/Roslyn impact | Java AST / Roslyn source dependency paths and test candidates | No target build graph, generated-code evaluation or runtime proof |
 | [PlanRelay](https://github.com/ineedfoundmyway/planrelay) | Hub plans with line comments, blockers, revision digests and approval history | New C# review workflow; no automatic agent delivery or upstream parity |
@@ -112,7 +112,7 @@ Generate the reproducible Java/C# fixture report:
 java -jar build/forgescope.jar examples/sample --changed java/src/shop/Pricing.java --changed csharp/Pricing.cs --diff examples/change.diff --log examples/build.log --csharp-worker dotnet/ForgeScope.Worker/bin/Release/net10.0/ForgeScope.Worker.dll --output .forgescope --fail-on engine-error
 ```
 
-Open `.forgescope/index.html` directly for a portable, offline report. Use the language links for **Português (Brasil), English or Español**; the entire interface, generated findings, actions, limitations and tour change together. Source paths, identifiers and original log/compiler evidence stay unchanged. The selection is encoded in the page URL and works offline. Click **Start demonstration** for a six-step tour with previous, next, close and finish controls. Each tour step also offers language links that retain the current step. For the full local interface:
+Open `.forgescope/index.html` directly for a portable, offline report. Use the language links for **Português (Brasil), English or Español**; the entire interface, generated findings, actions, limitations and tour change together. Source paths and identifiers keep their original spelling. Log findings contain a rule title and references. Generated reports omit log excerpts and surrounding text. The selection is encoded in the page URL and works offline. Click **Start demonstration** for a six-step tour with previous, next, close and finish controls. Each tour step also offers language links that retain the current step. For the full local interface:
 
 ```sh
 dotnet dotnet/ForgeScope.Workbench/bin/Release/net10.0/ForgeScope.Workbench.dll --report .forgescope/report.json --repo examples/sample --jar build/forgescope.jar --worker dotnet/ForgeScope.Worker/bin/Release/net10.0/ForgeScope.Worker.dll
@@ -159,8 +159,14 @@ Success requires failing tests before and passing tests after. The original chec
 - The former Python AST implementation is preserved in Git history. Version 0.3 offers import-only lexical Python compatibility; it does not claim equivalent Python function/scope analysis. See [migration notes](docs/MIGRATION-0.3.md).
 - Ports preserve the investigation workflow, not every upstream implementation detail or byte-identical output. Rule wording and fingerprints can differ across the 0.2/0.3 boundary.
 - SQLite retains the existing `runs` table schema. Existing history is not replaced, migrated or deleted. Old JSON reports remain readable by the local workbench.
-- Inventory skips symlinks, `.env` names, common generated directories, binary/invalid UTF-8 and files over 512 KB; text scans are capped at 10,000 files / 20 MB. Logs: 20 files / 2 MB total. Patches: 2 MB / 500 sections / 60,000 lines.
-- Redaction is pattern based and incomplete. Reports can contain sensitive filenames and evidence snippets. No quality, security or accuracy percentage is invented.
+- Inventory skips symlinks, `.env` names, common generated directories, binary/invalid UTF-8 and files over 512 KB; text scans are capped at 10,000 files / 20 MB. Logs accept 20 files, 2 MB total, 60,000 lines in total and 5,000 groups per engine. Patches accept 2 MB, 500 sections and 60,000 lines. Both require UTF-8 text, with at most 16,384 UTF-16 units per line. The catalog contains 16 CIFuse and 24 DevRescue patterns.
+- For a log finding without a matched source path, HTML, Workbench, Hub and Markdown show the log basename, first matching line and total group count. `Log build.log:7 (x2)` means two occurrences with the first at line 7. The Hub uses the combined analysis log. Distinguish local inputs by filename. In JSON v1, `log`, `log_line` and `count` carry these values, `evidence` is the rule title and `locations[].context` is empty. Consult the original log for details.
+- For these groups, SARIF includes the reference in the message and in `properties.logName`, `properties.logLine` and `properties.occurrenceCount`. It omits the physical source location. Source-linked results keep their repository URI. Java compiler warning details contain a diagnostic code. C# worker exceptions expose only the exception class.
+- Redaction is pattern based and incomplete. Generated reports omit log lines and neighboring text. Names, paths, identifiers, compiler details and imported reports can still be sensitive. No quality, security or accuracy percentage is invented.
+
+## Privacy and trust
+
+Local analysis reads a directory and writes portable files. It uses no remote service. Only enable Git, a trusted worker DLL, SQLite history or patch validation when needed. Use paths without parent components or symlinks. Validation executes your command and can access your machine and network. Use an isolated environment. The GitHub-connected Hub and policy service are separate, networked applications with persistent data. See [security boundaries and permissions](SECURITY.md). These bounded heuristics cannot replace SAST, an audit or the original test results.
 
 ## Verify
 

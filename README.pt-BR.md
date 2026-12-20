@@ -73,10 +73,18 @@ Código MIT, com créditos e licenças originais preservados.
 
 ## Idiomas e demonstração guiada
 
-O relatório no [Pages](https://brunnojob.github.io/forgescope/pt-br.html) está disponível integralmente em **PT-BR, inglês e espanhol**. Os links de idioma trocam títulos, resultados gerados, ações, estados, limitações e o tour. Caminhos, nomes de métodos e evidências originais de logs/compiladores são preservados.
+O relatório no [Pages](https://brunnojob.github.io/forgescope/pt-br.html) está disponível integralmente em **PT-BR, inglês e espanhol**. Os links de idioma trocam títulos, resultados gerados, ações, estados, limitações e o tour. Caminhos e nomes de métodos mantêm a grafia original. Os relatórios gerados omitem trechos de logs e linhas vizinhas.
+
+Sem um caminho de código associado, o HTML, o Workbench, o Hub e o Markdown mostram o nome do log, a primeira linha e o total do grupo. Em `Log build.log:7 (x2)`, a primeira de duas ocorrências está na linha 7. O Hub usa o log combinado da análise. Use nomes de arquivo distintos para logs locais. O JSON v1 registra `log`, `log_line` e `count`. O campo `evidence` contém o título da regra e `locations[].context` fica vazio. Consulte os logs originais para investigar.
+
+O SARIF inclui essa referência na mensagem e em `properties.logName`, `properties.logLine` e `properties.occurrenceCount`. A localização física fica reservada para arquivos de código identificados. Os detalhes dos avisos do compilador Java contêm o código do diagnóstico. Falhas por exceção no worker C# exibem apenas a classe da exceção.
 
 Clique em **Iniciar demonstração** para percorrer seis etapas, com próximo, anterior, fechar e concluir. O tour funciona no Pages e nos relatórios offline, sem JavaScript. No painel C#, selecione o idioma e aplique os filtros; novas análises preservam idioma e tema.
 
 ## Hub com login GitHub
 
 O [ForgeScope Hub](docs/HUB.md) acrescenta login com GitHub, análises por repositório/commit, importação opcional de logs do GitHub Actions, histórico PostgreSQL, planos versionados com bloqueios e validação de patches por executor local confiável. A interface oferece PT-BR/EN/ES e temas claro/escuro. A publicação exige configurar o OAuth App, a conexão do banco existente e as chaves persistentes no servidor. O Pages continua sendo a demonstração estática; login e banco rodam no Hub. Consulte o guia para implantação na Azure e o fluxo completo.
+
+## Privacidade e limites
+
+O relatório local é gravado em disco e omite linhas de log. Nomes, caminhos e diagnósticos podem ser sensíveis. Logs aceitam 20 arquivos, 2 MB e 60.000 linhas no total, com 5.000 grupos por motor. Diffs aceitam 2 MB, 500 seções e 60.000 linhas. O teto é de 16.384 unidades UTF-16 por linha nos dois casos. O Hub usa rede, cookies e PostgreSQL. A validação executa comandos explícitos em projetos confiáveis. Consulte [SECURITY.md](SECURITY.md).

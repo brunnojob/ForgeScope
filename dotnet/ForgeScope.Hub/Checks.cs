@@ -11,6 +11,31 @@ public static class Checks
         void Denied(Action action) { try { action(); } catch (InvalidOperationException) { checks++; return; } throw new Exception("Expected review rejection"); }
         using var report = JsonDocument.Parse("{\"schema_version\":1,\"findings\":[]}");
         var value = new Investigation { OwnerId = "42", Repository = "owner/repo", Commit = new('a', 40), Title = "<script>bad</script>", Report = report.RootElement.Clone() };
+        Check(!HubExports.Markdown(value).Contains("<script>", StringComparison.Ordinal));
+        var modules = new Investigation { OwnerId = "42", Repository = "owner/repo", Commit = new('a', 40),
+            Title = "Module checks", Report = JsonSerializer.SerializeToElement(new {
+                schema_version = 1,
+                findings = new[] { 1, 2 }.Select(n => new { engine="cifuse", rule="missing-module",
+                    title="Module could not be resolved", priority="medium", action="Check dependencies",
+                    log="internal/service.log", log_line=n, count=3-n })
+            }) };
+        var modulePage = Views.Detail(new DefaultHttpContext(), "csrf", modules);
+        var moduleMarkdown = HubExports.Markdown(modules);
+        using var moduleSarif = JsonDocument.Parse(HubExports.Sarif(modules));
+        var results = moduleSarif.RootElement.GetProperty("runs")[0].GetProperty("results");
+        Check(results.GetArrayLength()==2 && !modulePage.Contains("internal/service.log"));
+        foreach (int n in new[] { 1, 2 })
+        {
+            string label = $"Log service.log:{n} (x{3-n})";
+            var item = results[n-1];
+            Check(modulePage.Contains(label) && moduleMarkdown.Contains(label));
+            Check(item.GetProperty("message").GetProperty("text").GetString()!.Contains(label) &&
+                item.GetProperty("locations").GetArrayLength()==0 &&
+                item.GetProperty("properties").GetProperty("logName").GetString()=="service.log" &&
+                item.GetProperty("properties").GetProperty("logLine").GetInt32()==n &&
+                item.GetProperty("properties").GetProperty("occurrenceCount").GetInt32()==3-n);
+        }
+        Check(!GitHub.LogHost(new Uri("https://127.0.0.1/log")) && !GitHub.LogHost(new Uri("https://x.blob.core.windows.net:444/log")));
         Check(value.Stage == "investigation"); Check(JsonSerializer.Serialize(value).Length > 0);
         value.Revise("Fix import\nVerify tests", "patch", "42"); var digest = value.Current.Digest;
         value.Comment(digest, "Missing rollback", true, 2, "42"); Denied(() => value.Decide(digest, "approved", "42"));

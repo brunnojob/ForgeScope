@@ -22,7 +22,11 @@ Pages utiliza datos de ejemplo, incluido un encabezado PCAP vacío. Las reglas i
 
 Abre la demostración y pulsa **Iniciar demostración**. El recorrido de seis pasos presenta el resumen, las dependencias, las pruebas sugeridas, los analizadores, las referencias y las evidencias. Puedes avanzar, retroceder, cerrar o finalizar. Los enlaces de idioma conservan el paso actual.
 
-La interfaz completa está disponible en español, inglés y portugués de Brasil, incluidos los títulos de hallazgos, las acciones sugeridas, los estados y las limitaciones. Las rutas, los nombres de métodos y las evidencias originales de registros y compiladores se conservan para no alterar su significado. La URL identifica el idioma; también funciona sin conexión.
+La interfaz completa está disponible en español, inglés y portugués de Brasil, incluidos los títulos de hallazgos, las acciones sugeridas, los estados y las limitaciones. Las rutas y los nombres de métodos conservan su escritura original. Los informes generados omiten las líneas del registro y su contexto. La URL identifica el idioma y funciona sin conexión.
+
+Si no se identifica un archivo de código, el HTML, el Workbench, el Hub y Markdown muestran el nombre del registro, la primera línea y el total del grupo. En `Log build.log:7 (x2)`, la primera de dos apariciones está en la línea 7. El Hub utiliza el registro combinado del análisis. Use nombres de archivo distintos para los registros locales. JSON v1 incluye `log`, `log_line` y `count`. El campo `evidence` contiene el título de la regla y `locations[].context` queda vacío. Consulte el registro original para investigar.
+
+SARIF incluye esta referencia en el mensaje y en `properties.logName`, `properties.logLine` y `properties.occurrenceCount`. La ubicación física se reserva para archivos de código identificados. Los detalles de las advertencias del compilador Java contienen el código de diagnóstico. Las excepciones del proceso de C# solo exponen la clase de la excepción.
 
 ## Inicio rápido
 
@@ -72,3 +76,7 @@ MIT. God first.
 ## Hub con acceso GitHub
 
 [ForgeScope Hub](docs/HUB.md) añade acceso con GitHub, investigaciones por repositorio/commit, importación opcional de logs de GitHub Actions, historial PostgreSQL, planes versionados con bloqueos y validación de parches mediante un ejecutor local de confianza. La interfaz ofrece ES/EN/PT-BR y temas claro/oscuro. La publicación requiere configurar la OAuth App, la conexión a la base existente y las claves persistentes del servidor. Pages sigue siendo la demostración estática; el acceso y la base funcionan en el Hub. Consulta la guía para el despliegue en Azure y el flujo completo.
+
+## Privacidad y límites
+
+El informe local se guarda en disco y omite líneas del registro. Los nombres, rutas y diagnósticos pueden ser sensibles. Los registros admiten 20 archivos, 2 MB y 60.000 líneas en total, con 5.000 grupos por motor. Los parches admiten 2 MB, 500 secciones y 60.000 líneas. Ambos limitan cada línea a 16.384 unidades UTF-16. El Hub usa red, cookies y PostgreSQL. La validación ejecuta comandos explícitos en proyectos de confianza. Consulte [SECURITY.md](SECURITY.md).
